@@ -78,6 +78,8 @@ def register_error_handlers(app: FastAPI) -> None:
             msg = "Вкажіть коректний пробіг (ціле число від 0 до 2 000 000 км)."
         elif field == "engine_type":
             msg = "Оберіть підтримуваний тип двигуна: petrol, diesel, hybrid або electric."
+        elif field == "obd_code":
+            msg = "Код OBD-II має бути у форматі P0420, C0035, B0100 або U0100."
         else:
             msg = "Перевірте коректність заповнення обов'язкових полів запиту."
 

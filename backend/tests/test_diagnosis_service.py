@@ -122,3 +122,38 @@ def test_service_accepts_custom_ai_provider_protocol_implementation() -> None:
     assert health.key_source == "header"
     assert output.summary == "Оброблено для Toyota Yaris"
     assert output.processing_ms == 5
+
+
+def test_service_diagnose_obd_p0300_returns_high_urgency() -> None:
+    service = DiagnosisService(provider=MockAIProvider())
+    payload = DiagnosisInput(
+        car_model="Ford Focus 2016",
+        engine_type="petrol",
+        mileage_km=125000,
+        symptom="Троїть двигун під навантаженням",
+        obd_code="P0300",
+        driving_condition="На холодну",
+    )
+
+    result = asyncio.run(service.diagnose(payload))
+
+    assert result.result_status == "ready"
+    assert result.urgency == "high"
+    assert "P0300" in result.summary
+    assert "На холодну" in result.summary
+
+
+def test_service_diagnose_vague_input_returns_insufficient_data() -> None:
+    service = DiagnosisService(provider=MockAIProvider())
+    payload = DiagnosisInput(
+        car_model="VW Golf 2018",
+        engine_type="petrol",
+        mileage_km=90000,
+        symptom="Щось не так з авто",
+    )
+
+    result = asyncio.run(service.diagnose(payload))
+
+    assert result.result_status == "insufficient_data"
+    assert result.possible_causes == []
+    assert len(result.clarifying_questions) >= 2

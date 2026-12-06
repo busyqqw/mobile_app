@@ -19,7 +19,8 @@ from app.domain.errors import (
     AIRateLimitError,
     AITimeoutError,
 )
-from app.domain.models import DiagnosisInput, DiagnosisOutput, KeySource
+from app.domain.models import DiagnosisInput, DiagnosisOutput, KeySource, ResultStatus
+from app.domain.rules import assess_input_sufficiency
 
 logger = logging.getLogger("uvicorn.error")
 
@@ -38,6 +39,10 @@ _DEFAULT_DISCLAIMER = (
 _GEMINI_RESPONSE_SCHEMA: dict[str, Any] = {
     "type": "OBJECT",
     "properties": {
+        "result_status": {
+            "type": "STRING",
+            "enum": ["ready", "insufficient_data"],
+        },
         "urgency": {
             "type": "STRING",
             "enum": ["low", "medium", "high"],
@@ -51,8 +56,12 @@ _GEMINI_RESPONSE_SCHEMA: dict[str, Any] = {
             "type": "ARRAY",
             "items": {"type": "STRING"},
         },
+        "clarifying_questions": {
+            "type": "ARRAY",
+            "items": {"type": "STRING"},
+        },
     },
-    "required": ["urgency", "summary", "possible_causes", "checklist"],
+    "required": ["result_status", "urgency", "summary", "possible_causes", "checklist"],
 }
 
 
@@ -89,6 +98,19 @@ class GeminiAIProvider:
             raise AIKeyMissingError(
                 "AI-сервіс не налаштований. Вкажіть ваш Gemini API ключ "
                 "у налаштуваннях додатку або в .env на сервері."
+            )
+
+        is_sufficient, insuff_summary, questions = assess_input_sufficiency(data)
+        if not is_sufficient:
+            return DiagnosisOutput(
+                urgency="low",
+                summary=insuff_summary,
+                possible_causes=[],
+                checklist=[],
+                disclaimer=_DEFAULT_DISCLAIMER,
+                processing_ms=5,
+                result_status="insufficient_data",
+                clarifying_questions=questions,
             )
 
         model_name = self.active_model()
@@ -201,6 +223,8 @@ class GeminiAIProvider:
     def _build_prompt(data: DiagnosisInput) -> str:
         car_label = data.car_model if data.car_model else "Не вказано"
         engine_label = _ENGINE_LABELS.get(data.engine_type, data.engine_type)
+        obd_label = data.obd_code if data.obd_code else "Не вказано"
+        condition_label = data.driving_condition if data.driving_condition else "Не вказано"
         return (
             "Ти — технічний автоконсультант. Проаналізуй звернення водія та дай "
             "коротку, практичну первинну оцінку українською мовою без вигаданих "
@@ -209,14 +233,22 @@ class GeminiAIProvider:
             f"- Модель / рік: {car_label}\n"
             f"- Тип двигуна: {engine_label}\n"
             f"- Пробіг: {data.mileage_km} км\n"
+            f"- Код OBD-II: {obd_label}\n"
+            f"- Умови появи симптому: {condition_label}\n"
             f"- Опис симптому або запит щодо ТО: {data.symptom}\n\n"
-            "Поверни JSON за схемою:\n"
+            "Правило якості даних:\n"
+            "Якщо запит не стосується автомобіля або занадто загальний і без коду OBD-II неможливо "
+            "зробити обґрунтоване припущення, поверни result_status='insufficient_data', чесне "
+            "пояснення у summary, порожні списки possible_causes і checklist та 2-3 уточнювальні "
+            "питання у clarifying_questions.\n\n"
+            "Інакше поверни result_status='ready' та заповни:\n"
             "- urgency: 'low' (можна їхати, перевірити при нагоді), 'medium' "
             "(бажано найближчим часом звернутися на СТО) або 'high' "
             "(потенційно небезпечно, краще не продовжувати рух до перевірки).\n"
-            "- summary: 1-2 зрозумілі речення з головним висновком.\n"
+            "- summary: 1-2 зрозумілі речення з головним висновком з урахуванням коду OBD-II та умов.\n"
             "- possible_causes: від 2 до 4 найімовірніших причин простими словами.\n"
-            "- checklist: від 2 до 4 безпечних базових кроків перевірки для водія."
+            "- checklist: від 2 до 4 безпечних базових кроків перевірки для водія.\n"
+            "- clarifying_questions: порожній масив []."
         )
 
     def _build_request_body(self, data: DiagnosisInput, model_name: str) -> dict[str, Any]:
@@ -327,13 +359,40 @@ class GeminiAIProvider:
         if not isinstance(parsed, dict):
             raise AIInvalidResponseError("AI-сервіс повернув неочікувану структуру відповіді.")
 
+        raw_status = parsed.get("result_status", "ready")
+        result_status: ResultStatus = (
+            "insufficient_data" if raw_status == "insufficient_data" else "ready"
+        )
+
         urgency = parsed.get("urgency")
         if urgency not in ("low", "medium", "high"):
-            urgency = "medium"
+            urgency = "low" if result_status == "insufficient_data" else "medium"
 
         summary = str(parsed.get("summary", "")).strip()
         causes = [str(item).strip() for item in parsed.get("possible_causes", []) if str(item).strip()][:5]
         checklist = [str(item).strip() for item in parsed.get("checklist", []) if str(item).strip()][:6]
+        questions = [
+            str(item).strip() for item in parsed.get("clarifying_questions", []) if str(item).strip()
+        ][:4]
+
+        if result_status == "insufficient_data":
+            if not summary:
+                summary = "Недостатньо даних для надійної діагностики. Уточніть деталі симптому."
+            if not questions:
+                questions = [
+                    "Опишіть, де саме виникає проблема та за яких умов руху.",
+                    "Чи світяться індикатори помилок і чи є код OBD-II?",
+                ]
+            return DiagnosisOutput(
+                urgency="low",
+                summary=summary,
+                possible_causes=[],
+                checklist=[],
+                disclaimer=_DEFAULT_DISCLAIMER,
+                processing_ms=processing_ms,
+                result_status="insufficient_data",
+                clarifying_questions=questions,
+            )
 
         if not summary or not causes or not checklist:
             raise AIInvalidResponseError(
@@ -348,4 +407,6 @@ class GeminiAIProvider:
             checklist=checklist,
             disclaimer=_DEFAULT_DISCLAIMER,
             processing_ms=processing_ms,
+            result_status="ready",
+            clarifying_questions=[],
         )

@@ -437,3 +437,132 @@ def test_get_ai_provider_selects_mock_or_gemini() -> None:
 
     assert isinstance(mock_provider, MockAIProvider)
     assert isinstance(gemini_provider, GeminiAIProvider)
+
+
+def test_diagnose_validation_rejects_invalid_obd_code() -> None:
+    _override_settings(api_key="", ai_provider="mock")
+    try:
+        client = TestClient(app)
+        response = client.post(
+            "/diagnose",
+            json={
+                "car_model": "Skoda Octavia 2017",
+                "engine_type": "diesel",
+                "mileage_km": 160000,
+                "symptom": "Горить Check Engine після заправки",
+                "obd_code": "XYZ99",
+            },
+        )
+        assert response.status_code == 422
+        body = response.json()
+        assert body["error_code"] == "VALIDATION_ERROR"
+        assert "obd-ii" in body["message"].lower()
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_diagnose_with_obd_code_and_driving_condition_in_mock_mode() -> None:
+    _override_settings(api_key="", ai_provider="mock")
+    try:
+        client = TestClient(app)
+        response = client.post(
+            "/diagnose",
+            json={
+                "car_model": "Skoda Octavia 2017",
+                "engine_type": "petrol",
+                "mileage_km": 160000,
+                "symptom": "Загорівся індикатор Check Engine",
+                "obd_code": "p0420",
+                "driving_condition": "Після заправки",
+            },
+        )
+        assert response.status_code == 200
+        body = response.json()
+        assert body["result_status"] == "ready"
+        assert "P0420" in body["summary"]
+        assert "Після заправки" in body["summary"]
+        assert body["clarifying_questions"] == []
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_diagnose_returns_insufficient_data_for_vague_input() -> None:
+    _override_settings(api_key="", ai_provider="mock")
+    try:
+        client = TestClient(app)
+        response = client.post(
+            "/diagnose",
+            json={
+                "car_model": "VW Golf 2018",
+                "engine_type": "petrol",
+                "mileage_km": 90000,
+                "symptom": "Щось не так з авто",
+            },
+        )
+        assert response.status_code == 200
+        body = response.json()
+        assert body["result_status"] == "insufficient_data"
+        assert body["possible_causes"] == []
+        assert body["checklist"] == []
+        assert len(body["clarifying_questions"]) >= 2
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_gemini_provider_handles_upstream_insufficient_data_response(monkeypatch) -> None:
+    _override_settings(api_key="test-key", ai_provider="gemini")
+
+    class FakeResponse:
+        status_code = 200
+
+        def json(self):
+            content = {
+                "result_status": "insufficient_data",
+                "urgency": "low",
+                "summary": "Опис занадто загальний, уточніть деталі.",
+                "possible_causes": [],
+                "checklist": [],
+                "clarifying_questions": ["Який саме вузол турбує?"],
+            }
+            return {
+                "candidates": [
+                    {
+                        "content": {
+                            "parts": [{"text": json.dumps(content, ensure_ascii=False)}]
+                        }
+                    }
+                ]
+            }
+
+    class FakeAsyncClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc, tb):
+            return False
+
+        async def post(self, url, json=None, headers=None):
+            return FakeResponse()
+
+    monkeypatch.setattr(httpx, "AsyncClient", FakeAsyncClient)
+
+    try:
+        client = TestClient(app)
+        response = client.post(
+            "/diagnose",
+            json={
+                "car_model": "Renault Megane",
+                "engine_type": "diesel",
+                "mileage_km": 150000,
+                "symptom": "Чути дивний звук під час руху містом",
+            },
+        )
+        assert response.status_code == 200
+        body = response.json()
+        assert body["result_status"] == "insufficient_data"
+        assert body["clarifying_questions"] == ["Який саме вузол турбує?"]
+    finally:
+        app.dependency_overrides.clear()

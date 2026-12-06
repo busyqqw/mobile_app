@@ -49,6 +49,8 @@ async def diagnose(
         engine_type=payload.engine_type,
         mileage_km=payload.mileage_km,
         symptom=payload.symptom,
+        obd_code=payload.obd_code,
+        driving_condition=payload.driving_condition,
     )
     output = await service.diagnose(
         data=diagnosis_input,
@@ -63,4 +65,6 @@ async def diagnose(
         disclaimer=output.disclaimer,
         processing_ms=output.processing_ms,
         request_id=str(request_id) if request_id else None,
+        result_status=output.result_status,
+        clarifying_questions=output.clarifying_questions,
     )
