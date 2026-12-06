@@ -16,12 +16,14 @@
 - Автоповтор при тимчасовому `503`.
 
 ## Автоматичні тести Mobile (`App/mobile/`)
-Клас `app/src/test/java/com/autocare/ai/DiagnoseViewModelTest.kt` (5 тестів):
+Клас `app/src/test/java/com/autocare/ai/DiagnoseViewModelTest.kt` (7 тестів):
 - порожні поля блокуються локально без виклику репозиторію;
 - валідний запит переводить стан у `Success` і дозволяє повторні запити;
 - неповний або битий `DiagnoseResponseDto` безпечно повертає `null` у `toDomainOrNull()`;
 - `checkConnection` коректно переходить у стани `Connected` і `Failed`;
-- `resetForm` очищає форму та результат, не видаляючи URL і ключ сесії.
+- `resetForm` очищає форму та результат, не видаляючи URL і ключ сесії;
+- у `HistoryRepository` зберігаються лише успішні результати (помилки ігноруються), а видалення видаляє запис;
+- `HistoryMapper` коректно конвертує `DiagnosisHistoryEntity ↔ DiagnosisHistoryRecord`.
 
 Команда збірки APK:
 ```powershell
