@@ -1,0 +1,24 @@
+# AI-компонент — AutoCare AI
+
+## Призначення
+AI-компонент (`backend/app/services/ai_service.py`) перетворює короткі структуровані параметри автомобіля та вільний опис симптому водія на стандартизовану технічну рекомендацію українською мовою.
+
+## Модель і параметри
+- **Провайдер:** Google Gemini REST API (`https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent`).
+- **Модель за замовчуванням:** `gemini-4-hydrogen` (задається у `Settings.gemini_model` / змінній `GEMINI_MODEL`).
+- **Режим генерації (`generationConfig`):**
+  - `responseMimeType`: `"application/json"`
+  - `responseSchema`: сувора схема з обов'язковими полями `urgency` (`low | medium | high`), `summary`, `possible_causes`, `checklist`.
+  - Для `gemini-3*` та `gemini-4*`: `thinkingConfig.thinkingLevel = "LOW"` для швидкої відповіді (3–12 с).
+  - Для `gemini-2.5*`: `thinkingConfig.thinkingBudget = 0` та `temperature = 0.3`.
+- **Таймаут запиту:** `45.0` с (`REQUEST_TIMEOUT_SECONDS`).
+
+## Логіка стійкості (Retry та Fallback)
+1. При отриманні HTTP `500`, `502` або `503` сервіс виконує паузу `0.8` с і робить 1 повторний запит до тієї самої моделі.
+2. Якщо після цього статус залишається `404`, `500`, `502` або `503`, викликається `_discover_flash_model`: сервер запитує `GET /v1beta/models`, фільтрує доступні моделі з `generateContent` (що містять `hydrogen` або `flash`, крім `tts`/`image`) і робить 1 резервний запит.
+3. Текст відповіді очищається від можливих markdown-огорож (```` ``` ````) і перевіряється у `_parse_ai_json`.
+
+## Обмеження
+- AI дає лише попередню інформаційну оцінку, а не точний діагноз без огляду авто (дисклеймер завжди додається сервером).
+- Необхідний активний `GEMINI_API_KEY` (в `.env` на сервері або в заголовку `X-Gemini-Api-Key`) та інтернет на сервері.
+- На безкоштовному тарифі можливі затримки або ліміт `429`.
