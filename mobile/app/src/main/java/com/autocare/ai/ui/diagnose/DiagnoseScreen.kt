@@ -18,9 +18,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.rounded.Build
-import androidx.compose.material.icons.rounded.CheckCircleOutline
 import androidx.compose.material.icons.rounded.DirectionsCar
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Key
@@ -28,12 +25,10 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -56,9 +51,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import com.autocare.ai.data.remote.DiagnoseResult
 import com.autocare.ai.data.remote.EngineOption
-import com.autocare.ai.data.remote.UrgencyLevel
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -74,6 +67,7 @@ fun DiagnoseScreen(
     onUpdateSettings: (String, String) -> Unit,
     onResetForm: () -> Unit,
     onSubmit: () -> Unit,
+    bottomBar: @Composable () -> Unit = {},
 ) {
     var showSettingsDialog by remember { mutableStateOf(false) }
 
@@ -136,6 +130,7 @@ fun DiagnoseScreen(
                 ),
             )
         },
+        bottomBar = bottomBar,
     ) { innerPadding ->
         Column(
             modifier = Modifier
@@ -168,7 +163,7 @@ fun DiagnoseScreen(
                     onRetry = onSubmit,
                 )
 
-                is DiagnoseScreenState.Success -> SuccessResultSection(
+                is DiagnoseScreenState.Success -> DiagnosisResultCard(
                     result = state.result,
                 )
             }
@@ -471,151 +466,6 @@ private fun ErrorStateSection(
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text("Повторити")
-            }
-        }
-    }
-}
-
-@Composable
-private fun SuccessResultSection(result: DiagnoseResult) {
-    val badgeContainer = when (result.urgency) {
-        UrgencyLevel.LOW -> MaterialTheme.colorScheme.secondaryContainer
-        UrgencyLevel.MEDIUM -> MaterialTheme.colorScheme.tertiaryContainer
-        UrgencyLevel.HIGH -> MaterialTheme.colorScheme.errorContainer
-    }
-    val badgeContent = when (result.urgency) {
-        UrgencyLevel.LOW -> MaterialTheme.colorScheme.onSecondaryContainer
-        UrgencyLevel.MEDIUM -> MaterialTheme.colorScheme.onTertiaryContainer
-        UrgencyLevel.HIGH -> MaterialTheme.colorScheme.onErrorContainer
-    }
-    val badgeIcon = when (result.urgency) {
-        UrgencyLevel.LOW -> Icons.Rounded.CheckCircleOutline
-        UrgencyLevel.MEDIUM -> Icons.Rounded.Build
-        UrgencyLevel.HIGH -> Icons.Rounded.WarningAmber
-    }
-
-    Surface(
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        shape = MaterialTheme.shapes.large,
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Surface(
-                    color = badgeContainer,
-                    shape = MaterialTheme.shapes.small,
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Icon(
-                            imageVector = badgeIcon,
-                            contentDescription = null,
-                            tint = badgeContent,
-                            modifier = Modifier.size(16.dp),
-                        )
-                        Text(
-                            text = result.urgency.labelUk,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = badgeContent,
-                        )
-                    }
-                }
-                Text(
-                    text = "${result.processingMs} мс",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(
-                    text = "Попередній висновок",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                Text(
-                    text = result.summary,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-            }
-
-            HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
-
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    text = "Імовірні причини",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                result.possibleCauses.forEachIndexed { index, cause ->
-                    Text(
-                        text = "${index + 1}. $cause",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                }
-            }
-
-            HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
-
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    text = "Чекліст первинних перевірок",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                result.checklist.forEach { step ->
-                    Row(
-                        verticalAlignment = Alignment.Top,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.CheckCircleOutline,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier
-                                .padding(top = 2.dp)
-                                .size(16.dp),
-                        )
-                        Text(
-                            text = step,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                    }
-                }
-            }
-
-            HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
-
-            Row(
-                verticalAlignment = Alignment.Top,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.Info,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier
-                        .padding(top = 2.dp)
-                        .size(16.dp),
-                )
-                Text(
-                    text = result.disclaimer,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
             }
         }
     }
