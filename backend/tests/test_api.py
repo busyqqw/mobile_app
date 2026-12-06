@@ -341,3 +341,19 @@ def test_diagnose_retries_on_transient_503_and_succeeds(monkeypatch) -> None:
         assert attempts == 2
     finally:
         app.dependency_overrides.clear()
+
+
+def test_health_endpoint_detects_header_key_without_leaking_it() -> None:
+    _override_settings(api_key="")
+    try:
+        client = TestClient(app)
+        response = client.get("/health", headers={"X-Gemini-Api-Key": "runtime-secret-key"})
+        assert response.status_code == 200
+        body = response.json()
+        assert body["status"] == "ok"
+        assert body["ai_configured"] is True
+        assert body["key_source"] == "header"
+        assert body["model"] == "gemini-4-hydrogen"
+        assert "runtime-secret-key" not in response.text
+    finally:
+        app.dependency_overrides.clear()

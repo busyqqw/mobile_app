@@ -66,9 +66,28 @@ async def unhandled_error_handler(_: Request, __: Exception) -> JSONResponse:
 
 
 @app.get("/health", response_model=HealthResponse, tags=["System"])
-async def health_check(settings: Settings = Depends(get_settings)) -> HealthResponse:
-    """Перевіряє доступність сервісу та наявність серверного AI-ключа."""
-    return HealthResponse(ai_configured=settings.has_configured_api_key())
+async def health_check(
+    settings: Settings = Depends(get_settings),
+    x_gemini_api_key: str | None = Header(default=None, alias="X-Gemini-Api-Key"),
+) -> HealthResponse:
+    """Перевіряє доступність сервісу та джерело активного AI-ключа без розкриття секретів."""
+    header_key = (x_gemini_api_key or "").strip()
+    if header_key and header_key != "your_gemini_api_key_here":
+        ai_configured = True
+        key_source = "header"
+    elif settings.has_configured_api_key():
+        ai_configured = True
+        key_source = "env"
+    else:
+        ai_configured = False
+        key_source = "none"
+
+    active_model = settings.gemini_model.strip() or "gemini-4-hydrogen"
+    return HealthResponse(
+        ai_configured=ai_configured,
+        key_source=key_source,
+        model=active_model,
+    )
 
 
 @app.post(

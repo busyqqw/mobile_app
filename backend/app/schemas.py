@@ -14,6 +14,8 @@ class HealthResponse(BaseModel):
     service: str = "autocare-ai-backend"
     version: str = "0.1.0"
     ai_configured: bool
+    key_source: Literal["none", "env", "header"] = "none"
+    model: str = "gemini-4-hydrogen"
 
 
 class DiagnoseRequest(BaseModel):
