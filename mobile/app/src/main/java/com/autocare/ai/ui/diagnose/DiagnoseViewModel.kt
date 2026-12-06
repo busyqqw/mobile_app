@@ -112,7 +112,7 @@ class DiagnoseViewModel(
         _uiState.update {
             it.copy(
                 baseUrl = baseUrl.trim().ifEmpty { BuildConfig.DEFAULT_BASE_URL },
-                customApiKey = apiKey.trim(),
+                customApiKey = apiKey.replace("\r", "").replace("\n", "").trim(),
                 healthCheckState = HealthCheckState.Idle,
             )
         }

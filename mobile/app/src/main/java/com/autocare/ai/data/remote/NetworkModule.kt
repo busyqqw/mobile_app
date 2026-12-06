@@ -53,7 +53,7 @@ class NetworkDiagnoseRepository : DiagnoseRepository {
     ): Result<DiagnoseResult> = safeExecute(
         baseUrl = baseUrl,
         call = { api ->
-            val cleanKey = apiKey?.trim()?.takeIf { it.isNotEmpty() }
+            val cleanKey = sanitizeApiKey(apiKey)
             api.diagnose(request = request, geminiApiKey = cleanKey)
         },
         mapper = { dto -> dto.toDomainOrNull() },
@@ -65,7 +65,7 @@ class NetworkDiagnoseRepository : DiagnoseRepository {
     ): Result<HealthStatus> = safeExecute(
         baseUrl = baseUrl,
         call = { api ->
-            val cleanKey = apiKey?.trim()?.takeIf { it.isNotEmpty() }
+            val cleanKey = sanitizeApiKey(apiKey)
             api.health(geminiApiKey = cleanKey)
         },
         mapper = { dto -> dto.toDomainOrNull() },
@@ -113,9 +113,30 @@ class NetworkDiagnoseRepository : DiagnoseRepository {
                     "Не вдалося підключитися до сервера. Перевірте, чи запущений бекенд і правильність адреси.",
                 ),
             )
+        } catch (_: IllegalArgumentException) {
+            Result.failure(
+                IllegalArgumentException(
+                    "API-ключ або URL містить неприпустимі символи. Перевірте налаштування підключення.",
+                ),
+            )
         } catch (_: Exception) {
             Result.failure(IllegalStateException("Не вдалося виконати запит. Спробуйте ще раз."))
         }
+    }
+
+    private fun sanitizeApiKey(rawKey: String?): String? {
+        val cleaned = rawKey
+            ?.replace("\r", "")
+            ?.replace("\n", "")
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+            ?: return null
+
+        val hasInvalidHttpHeaderChars = cleaned.any { ch -> ch.code < 0x20 || ch.code > 0x7E }
+        if (hasInvalidHttpHeaderChars) {
+            throw IllegalArgumentException("Invalid header characters in API key")
+        }
+        return cleaned
     }
 
     private fun extractServerErrorMessage(rawErrorBody: String?): String {
