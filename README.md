@@ -76,8 +76,16 @@ flowchart LR
 App/
 ├── mobile/             # Нативний Android-клієнт (Kotlin + Jetpack Compose)
 ├── backend/            # Серверна частина (Python + FastAPI)
-├── docs/               # Документація та архітектурні схеми
-│   └── architecture.md # Концептуальна архітектура проєкту
+├── docs/               # Knowledge Base, правила агента та архітектурні схеми
+│   ├── ai-component.md
+│   ├── ai-instructions.md
+│   ├── api-contract.md
+│   ├── architecture.md
+│   ├── decisions.md
+│   ├── known-limitations.md
+│   ├── project-overview.md
+│   ├── requirements.md
+│   └── testing.md
 ├── .env.example        # Шаблон змінних середовища (без реальних ключів)
 ├── .gitignore          # Правила виключення секретів і артефактів збірки
 └── README.md           # Опис концепції, вимог та структури проєкту
@@ -108,11 +116,13 @@ pip install -r requirements.txt
 uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
 ```
 
+Або запустіть однією кнопкою на Windows через `backend/start_backend.bat` (скрипт також автоматично активує `adb reverse tcp:8000 tcp:8000`).
+
 Перевірка Swagger UI у браузері: `http://127.0.0.1:8000/docs`  
-Запуск тестів бекенду:
+Запуск тестів бекенду (`9 passed`):
 
 ```powershell
-pytest -v
+.\.venv\Scripts\pytest.exe -v
 ```
 
 ### 2. Запуск мобільного додатку (`mobile/`)
@@ -132,13 +142,15 @@ pytest -v
 
 ### 3. Контракт REST API
 
-- **`GET /health`** — перевірка доступності бекенду:
+- **`GET /health`** — перевірка доступності бекенду, моделі та джерела ключа (підтримує опціональний заголовок `X-Gemini-Api-Key`):
   ```json
   {
     "status": "ok",
     "service": "autocare-ai-backend",
     "version": "0.1.0",
-    "ai_configured": true
+    "ai_configured": true,
+    "key_source": "header",
+    "model": "gemini-4-hydrogen"
   }
   ```
 

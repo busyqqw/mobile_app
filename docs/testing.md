@@ -5,8 +5,9 @@
 ```powershell
 .\.venv\Scripts\pytest.exe -v
 ```
-Поточний набір у `tests/test_api.py` (8 тестів, із мокуванням `httpx.AsyncClient`):
-- `GET /health` не розкриває секретів (`ai_configured` без ключа).
+Поточний набір у `tests/test_api.py` (9 тестів, із мокуванням `httpx.AsyncClient`):
+- `GET /health` не розкриває секретів (`ai_configured` без ключа, `key_source`, `model`).
+- `GET /health` розпізнає ключ у заголовку `X-Gemini-Api-Key`, не витікаючи його у відповідь.
 - Валідація відхиляє порожній `symptom` та від'ємний `mileage_km` (`422 VALIDATION_ERROR`).
 - Запит без ключа повертає `503 AI_KEY_MISSING`.
 - Успішний запит із заголовком `X-Gemini-Api-Key`.
@@ -15,10 +16,12 @@
 - Автоповтор при тимчасовому `503`.
 
 ## Автоматичні тести Mobile (`App/mobile/`)
-Клас `app/src/test/java/com/autocare/ai/DiagnoseViewModelTest.kt` (3 тести):
+Клас `app/src/test/java/com/autocare/ai/DiagnoseViewModelTest.kt` (5 тестів):
 - порожні поля блокуються локально без виклику репозиторію;
 - валідний запит переводить стан у `Success` і дозволяє повторні запити;
-- неповний або битий `DiagnoseResponseDto` безпечно повертає `null` у `toDomainOrNull()`.
+- неповний або битий `DiagnoseResponseDto` безпечно повертає `null` у `toDomainOrNull()`;
+- `checkConnection` коректно переходить у стани `Connected` і `Failed`;
+- `resetForm` очищає форму та результат, не видаляючи URL і ключ сесії.
 
 Команда збірки APK:
 ```powershell
