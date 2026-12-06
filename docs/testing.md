@@ -5,15 +5,18 @@
 ```powershell
 .\.venv\Scripts\pytest.exe -v
 ```
-Поточний набір у `tests/test_api.py` (9 тестів, із мокуванням `httpx.AsyncClient`):
-- `GET /health` не розкриває секретів (`ai_configured` без ключа, `key_source`, `model`).
-- `GET /health` розпізнає ключ у заголовку `X-Gemini-Api-Key`, не витікаючи його у відповідь.
-- Валідація відхиляє порожній `symptom` та від'ємний `mileage_km` (`422 VALIDATION_ERROR`).
-- Запит без ключа повертає `503 AI_KEY_MISSING`.
-- Успішний запит із заголовком `X-Gemini-Api-Key`.
-- Помилка авторизації провайдера (`403`) не витікає ключ або traceback (`502 AI_AUTH_ERROR`).
-- Автоповтор через пошук резервної моделі на `404`.
-- Автоповтор при тимчасовому `503`.
+Поточний набір на бекенді (19 тестів без реальних викликів зовнішнього AI API):
+- `tests/test_api.py` (13 тестів з `TestClient`, `MockAIProvider` або мокуванням `httpx.AsyncClient`):
+  - `GET /health` без секретів, розпізнавання заголовка `X-Gemini-Api-Key` та режим `AI_PROVIDER=mock`;
+  - валідація `422 VALIDATION_ERROR`, відсутність ключа `503 AI_KEY_MISSING`, помилка авторизації `502 AI_AUTH_ERROR`;
+  - автоповтор при `503`, резервний пошук моделі при `404`;
+  - прокидання клієнтського `X-Request-Id` та генерація `request_id` у відповідях про помилки (`429 AI_RATE_LIMIT`);
+  - фабрика `get_ai_provider` для перемикання `mock` / `gemini`.
+- `tests/test_diagnosis_service.py` (6 модульних тестів `DiagnosisService` без HTTP і мережі):
+  - метадані `get_health()` від `MockAIProvider`;
+  - детермінована оцінка терміновості (`high`, `medium`, `low`) за описом симптому;
+  - прозоре прокидання доменного винятку `AITimeoutError`;
+  - взаємозамінність через довільну реалізацію контракту `AIProvider`.
 
 ## Автоматичні тести Mobile (`App/mobile/`)
 Клас `app/src/test/java/com/autocare/ai/DiagnoseViewModelTest.kt` (7 тестів):

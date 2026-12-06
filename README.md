@@ -52,12 +52,15 @@ flowchart LR
 
     Net <-->|"HTTPS / JSON (REST API)"| API["Backend API (backend/ · Python + FastAPI + Pydantic)"]
 
-    subgraph Server["Серверна частина"]
-        API --> AIService["AI Service / Prompt Builder"]
-        Env[".env (GEMINI_API_KEY)"] -.-> AIService
+    subgraph Server["Серверна частина (Clean / Layered FastAPI)"]
+        API["Routes & DI (api/routes + dependencies.py)"] --> Svc["Application Service (DiagnosisService)"]
+        Svc --> Protocol["Domain Interface (AIProvider Protocol)"]
+        Protocol --> GeminiProv["Real: GeminiAIProvider"]
+        Protocol --> MockProv["Mock: MockAIProvider"]
+        Env[".env (AI_PROVIDER=gemini|mock)"] -.-> API
     end
 
-    AIService <-->|"HTTPS / API Key"| Gemini["Зовнішній AI API (Gemini API)"]
+    GeminiProv <-->|"HTTPS / API Key"| Gemini["Зовнішній AI API (Gemini API)"]
 ```
 
 ---
@@ -119,7 +122,11 @@ uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
 Або запустіть однією кнопкою на Windows через `backend/start_backend.bat` (скрипт також автоматично активує `adb reverse tcp:8000 tcp:8000`).
 
 Перевірка Swagger UI у браузері: `http://127.0.0.1:8000/docs`  
-Запуск тестів бекенду (`9 passed`):
+Автономний запуск без зовнішнього AI API (`AI_PROVIDER=mock`):
+```powershell
+$env:AI_PROVIDER="mock"; .\.venv\Scripts\uvicorn.exe app.main:app --host 0.0.0.0 --port 8000
+```
+Запуск тестів бекенду (`19 passed`):
 
 ```powershell
 .\.venv\Scripts\pytest.exe -v
@@ -142,7 +149,7 @@ uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
 
 ### 3. Контракт REST API
 
-- **`GET /health`** — перевірка доступності бекенду, моделі та джерела ключа (підтримує опціональний заголовок `X-Gemini-Api-Key`):
+- **`GET /health`** — перевірка доступності бекенду, активного провайдера (`gemini` або `mock`), моделі та джерела ключа (підтримує опціональний заголовок `X-Gemini-Api-Key` і повертає `X-Request-Id`):
   ```json
   {
     "status": "ok",
@@ -150,12 +157,13 @@ uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
     "version": "0.1.0",
     "ai_configured": true,
     "key_source": "header",
-    "model": "gemini-4-hydrogen"
+    "model": "gemini-4-hydrogen",
+    "provider": "gemini"
   }
   ```
 
 - **`POST /diagnose`** — первинний AI-аналіз симптому чи запиту щодо ТО.
-  - Заголовки: `Content-Type: application/json`, необов'язково `X-Gemini-Api-Key: <ключ>`.
+  - Заголовки: `Content-Type: application/json`, необов'язково `X-Gemini-Api-Key: <ключ>`, необов'язково `X-Request-Id: <ідентифікатор>`.
   - Приклад запиту:
     ```json
     {
@@ -165,7 +173,7 @@ uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
       "symptom": "Скрип під час гальмування на малій швидкості"
     }
     ```
-  - Приклад успішної відповіді (`200 OK`):
+  - Приклад успішної відповіді (`200 OK`, із заголовком `X-Request-Id`):
     ```json
     {
       "urgency": "medium",
@@ -179,14 +187,16 @@ uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
         "Перевірити рівень гальмівної рідини під капотом"
       ],
       "disclaimer": "Попередня оцінка має інформаційний характер і не замінює професійну діагностику на СТО. При ознаках небезпеки припиніть рух.",
-      "processing_ms": 640
+      "processing_ms": 640,
+      "request_id": "a1b2c3d4e5f6"
     }
     ```
   - Контрольована помилка (`422` / `429` / `502` / `503` / `504`):
     ```json
     {
       "error_code": "VALIDATION_ERROR",
-      "message": "Опишіть симптом або питання детальніше (щонайменше 5 символів)."
+      "message": "Опишіть симптом або питання детальніше (щонайменше 5 символів).",
+      "request_id": "a1b2c3d4e5f6"
     }
     ```
 
@@ -195,8 +205,12 @@ uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
 - Помилки мережі, невалідний ввід і тимчасовий `customApiKey` у базу не записуються.
 - У додатку додано нижню навігацію («Діагностика» / «Історія»), список записів у зворотному хронологічному порядку, перегляд деталей, видалення окремого запису та очищення історії з підтвердженням.
 
-### 5. Обмеження поточної версії
-- Відсутнє розділення на Mock/Real провайдери на клієнті — кожен запит іде безпосередньо до FastAPI-бекенду.
+### 5. Архітектурна оптимізація FastAPI Backend (ЛР №5, Варіант Б)
+- Серверну частину розділено на шари: `api/` (маршрути, FastAPI `Depends`, централізовані `error_handlers`), `services/` (`DiagnosisService`), `domain/` (`AIProvider` Protocol, `DiagnosisInput`/`DiagnosisOutput`, ієрархія `DomainError`), `infrastructure/providers/` (`GeminiAIProvider` та `MockAIProvider`) та `core/config.py`.
+- Впроваджено перемикання провайдерів `AI_PROVIDER=gemini|mock` без змін у роутах чи клієнті, а також наскрізне трасування запитів через `request_id` (`X-Request-Id` і поле у відповідях/логах).
+
+### 6. Обмеження поточної версії
+- Перемикання `Mock / Real` реалізоване на рівні бекенду через `AI_PROVIDER`; на мобільному клієнті окремого перемикача ще немає.
 - Підтримується один наскрізний текстовий сценарій без завантаження фото чи OBD-сканера.
 - Тимчасовий API-ключ із налаштувань живе лише в пам'яті поточної сесії.
 

@@ -1,10 +1,11 @@
 # AI-компонент — AutoCare AI
 
 ## Призначення
-AI-компонент (`backend/app/services/ai_service.py`) перетворює короткі структуровані параметри автомобіля та вільний опис симптому водія на стандартизовану технічну рекомендацію українською мовою.
+AI-компонент побудований навколо доменного контракту `AIProvider` (`backend/app/domain/interfaces.py`) та двох взаємозамінних реалізацій (`backend/app/infrastructure/providers/gemini_provider.py` і `mock_provider.py`). Він перетворює короткі структуровані параметри автомобіля та опис симптому водія на стандартизовану технічну рекомендацію українською мовою.
 
-## Модель і параметри
-- **Провайдер:** Google Gemini REST API (`https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent`).
+## Провайдери, модель і параметри
+- **Реальний провайдер (`GeminiAIProvider`):** Google Gemini REST API (`https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent`).
+- **Автономний провайдер (`MockAIProvider`):** активується через `AI_PROVIDER=mock`, повертає детерміновані структуровані рекомендації без мережі та API-ключа.
 - **Модель за замовчуванням:** `gemini-4-hydrogen` (задається у `Settings.gemini_model` / змінній `GEMINI_MODEL`).
 - **Режим генерації (`generationConfig`):**
   - `responseMimeType`: `"application/json"`

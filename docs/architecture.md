@@ -1,6 +1,6 @@
 # Архітектура проєкту — AutoCare AI
 
-Цей документ описує фактичну архітектуру після Лабораторної роботи №4.
+Цей документ описує фактичну архітектуру після Лабораторної роботи №5 (рефакторинг FastAPI-бекенду за Варіантом Б).
 
 ## Схема потоку даних
 
@@ -12,15 +12,20 @@ flowchart LR
     VM --> Repo["NetworkDiagnoseRepository (Retrofit + OkHttp + Gson)"]
     VM --> LocalRepo["RoomHistoryRepository (DiagnosisHistoryDao -> SQLite)"]
 
-    Repo <-->|"HTTP / JSON via adb reverse (127.0.0.1:8000)"| API["FastAPI (backend/app/main.py)"]
+    Repo <-->|"HTTP / JSON + X-Request-Id via adb reverse (127.0.0.1:8000)"| MW["FastAPI Middleware (request_id + timing log)"]
 
-    subgraph Backend["Серверна частина (Python / FastAPI)"]
-        API --> Schemas["Pydantic (schemas.py)"]
-        API --> AIService["ai_service.py (Prompt + Retry + Discovery)"]
-        Env[".env / Settings (config.py)"] -.-> AIService
+    subgraph Backend["Серверна частина (Python / FastAPI: API -> Service -> Domain -> Infrastructure)"]
+        MW --> Router["API Router (api/routes/diagnostics.py)"]
+        Router --> Errors["Error Handlers (api/error_handlers.py)"]
+        Router -->|"Depends"| DI["DI Container (api/dependencies.py)"]
+        DI --> Service["Application Service (services/diagnosis_service.py)"]
+        Service --> Domain["Domain Layer (models, errors, AIProvider Protocol)"]
+        DI -->|"AI_PROVIDER=gemini"| GeminiProv["GeminiAIProvider (infrastructure/providers)"]
+        DI -->|"AI_PROVIDER=mock"| MockProv["MockAIProvider (infrastructure/providers)"]
+        Env[".env / Settings (core/config.py)"] -.-> DI
     end
 
-    AIService <-->|"HTTPS + x-goog-api-key"| Gemini["Google Gemini API (gemini-4-hydrogen)"]
+    GeminiProv <-->|"HTTPS + x-goog-api-key"| Gemini["Google Gemini API (gemini-4-hydrogen)"]
 ```
 
 ## Фактичні компоненти
@@ -37,8 +42,16 @@ flowchart LR
 - `data/remote/` (`DiagnoseDto.kt`, `AutoCareApi.kt`, `NetworkModule.kt`) — HTTP-клієнт Retrofit/OkHttp з таймаутами `15/55/15` с, логуванням `Level.BASIC` (без заголовків) і захистом від пошкодженого JSON (`toDomainOrNull()`).
 
 ### 2. Серверна частина (`backend/`)
-- `app/config.py` — `Settings` на базі `pydantic-settings`, читає `.env` з `App/` або `App/backend/`.
-- `app/schemas.py` — моделі `HealthResponse`, `DiagnoseRequest`, `DiagnoseResponse`, `ErrorResponse`.
-- `app/main.py` — FastAPI-застосунок із `GET /health`, `POST /diagnose` та глобальними обробниками винятків (`AIServiceError`, `RequestValidationError`, `HTTPException`, `Exception`).
-- `app/services/ai_service.py` — формування промпту, виклик Gemini `generateContent`, автоповтор при `500/502/503` і пошук моделі при `404`.
+- `app/core/config.py` — централізовані `Settings` (`pydantic-settings`), підтримують `AI_PROVIDER` (`gemini` | `mock`), `GEMINI_API_KEY`, `GEMINI_MODEL`, `REQUEST_TIMEOUT_SECONDS`.
+- `app/domain/models.py` — чисті доменні dataclass-моделі (`DiagnosisInput`, `DiagnosisOutput`, `HealthInfo`) без залежності від FastAPI чи зовнішніх SDK.
+- `app/domain/errors.py` — доменна ієрархія помилок (`DomainError`, `AIKeyMissingError`, `AIAuthError`, `AIBadRequestError`, `AIModelNotFoundError`, `AIRateLimitError`, `AITimeoutError`, `AIProviderUnavailableError`, `AIInvalidResponseError`).
+- `app/domain/interfaces.py` — контракт `AIProvider` (`Protocol`) для взаємозамінності реального та mock-провайдера.
+- `app/infrastructure/providers/gemini_provider.py` — реальний адаптер `GeminiAIProvider` (генерація, `thinkingLevel: "LOW"`, автоповтор при `500/502/503` і model discovery при `404/5xx`).
+- `app/infrastructure/providers/mock_provider.py` — автономний `MockAIProvider` із детермінованими відповідями українською та підтримкою симуляції доменних збоїв у тестах.
+- `app/services/diagnosis_service.py` — `DiagnosisService`, що координує сценарії `get_health()` та `diagnose()` через інжектований `AIProvider`.
+- `app/api/dependencies.py` — фабрики FastAPI `Depends` (`get_ai_provider`, `get_diagnosis_service`).
+- `app/api/error_handlers.py` — централізований мапінг `DomainError -> HTTP статус` і `ErrorResponse` з `request_id`.
+- `app/api/routes/diagnostics.py` — `APIRouter` з ендпоїнтами `GET /health` та `POST /diagnose`.
+- `app/schemas.py` — Pydantic-моделі транспортного контракту (`HealthResponse`, `DiagnoseRequest`, `DiagnoseResponse`, `ErrorResponse`).
+- `app/main.py` — тонкий Composition Root (`create_app`), який підключає `request_id` HTTP middleware (заголовок `X-Request-Id` і логування тривалості), обробники помилок та маршрути.
 - `start_backend.bat` — скрипт швидкого запуску сервера на Windows разом з `adb reverse tcp:8000 tcp:8000`.
