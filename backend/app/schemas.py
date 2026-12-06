@@ -14,8 +14,9 @@ class HealthResponse(BaseModel):
     service: str = "autocare-ai-backend"
     version: str = "0.1.0"
     ai_configured: bool
-    key_source: Literal["none", "env", "header"] = "none"
+    key_source: Literal["none", "env", "header", "mock"] = "none"
     model: str = "gemini-4-hydrogen"
+    provider: str = "gemini"
 
 
 class DiagnoseRequest(BaseModel):
@@ -67,6 +68,7 @@ class DiagnoseResponse(BaseModel):
     checklist: list[str] = Field(..., min_length=1, max_length=6)
     disclaimer: str = Field(..., min_length=1)
     processing_ms: int = Field(..., ge=0)
+    request_id: str | None = None
 
 
 class ErrorResponse(BaseModel):
@@ -74,3 +76,4 @@ class ErrorResponse(BaseModel):
 
     error_code: str
     message: str
+    request_id: str | None = None

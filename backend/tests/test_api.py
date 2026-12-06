@@ -4,12 +4,17 @@ import json
 import httpx
 from fastapi.testclient import TestClient
 
-from app.config import Settings, get_settings
+from app.api.dependencies import get_ai_provider
+from app.core.config import Settings, get_settings
+from app.domain.errors import AIRateLimitError
+from app.infrastructure.providers.gemini_provider import GeminiAIProvider
+from app.infrastructure.providers.mock_provider import MockAIProvider
 from app.main import app
 
 
-def _override_settings(api_key: str = "test-secret-key") -> None:
+def _override_settings(api_key: str = "test-secret-key", ai_provider: str = "gemini") -> None:
     app.dependency_overrides[get_settings] = lambda: Settings(
+        ai_provider=ai_provider,
         gemini_api_key=api_key,
         gemini_model="gemini-4-hydrogen",
         request_timeout_seconds=5.0,
@@ -354,6 +359,81 @@ def test_health_endpoint_detects_header_key_without_leaking_it() -> None:
         assert body["ai_configured"] is True
         assert body["key_source"] == "header"
         assert body["model"] == "gemini-4-hydrogen"
+        assert body["provider"] == "gemini"
         assert "runtime-secret-key" not in response.text
     finally:
         app.dependency_overrides.clear()
+
+
+def test_health_endpoint_with_mock_provider_requires_no_api_key() -> None:
+    _override_settings(api_key="", ai_provider="mock")
+    try:
+        client = TestClient(app)
+        response = client.get("/health")
+        assert response.status_code == 200
+        assert response.headers.get("X-Request-Id")
+        body = response.json()
+        assert body["ai_configured"] is True
+        assert body["key_source"] == "mock"
+        assert body["provider"] == "mock"
+        assert body["model"] == "mock-autocare-v1"
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_diagnose_with_mock_provider_and_propagates_request_id() -> None:
+    _override_settings(api_key="", ai_provider="mock")
+    try:
+        client = TestClient(app)
+        response = client.post(
+            "/diagnose",
+            headers={"X-Request-Id": "client-req-42"},
+            json={
+                "car_model": "Mazda 3 2019",
+                "engine_type": "petrol",
+                "mileage_km": 85000,
+                "symptom": "Скрип при гальмуванні на малій швидкості",
+            },
+        )
+        assert response.status_code == 200
+        assert response.headers.get("X-Request-Id") == "client-req-42"
+        body = response.json()
+        assert body["request_id"] == "client-req-42"
+        assert body["urgency"] == "medium"
+        assert len(body["possible_causes"]) >= 1
+        assert len(body["checklist"]) >= 1
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_error_response_includes_generated_request_id_and_mapped_status() -> None:
+    app.dependency_overrides[get_ai_provider] = lambda: MockAIProvider(
+        simulated_error=AIRateLimitError("Перевищено квоту зовнішнього AI."),
+    )
+    try:
+        client = TestClient(app)
+        response = client.post(
+            "/diagnose",
+            json={
+                "car_model": "Renault Megane",
+                "engine_type": "diesel",
+                "mileage_km": 140000,
+                "symptom": "Втрата тяги після прогріву двигуна",
+            },
+        )
+        assert response.status_code == 429
+        header_req_id = response.headers.get("X-Request-Id")
+        body = response.json()
+        assert header_req_id
+        assert body["error_code"] == "AI_RATE_LIMIT"
+        assert body["request_id"] == header_req_id
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_get_ai_provider_selects_mock_or_gemini() -> None:
+    mock_provider = get_ai_provider(Settings(ai_provider="mock", gemini_api_key=""))
+    gemini_provider = get_ai_provider(Settings(ai_provider="gemini", gemini_api_key=""))
+
+    assert isinstance(mock_provider, MockAIProvider)
+    assert isinstance(gemini_provider, GeminiAIProvider)
