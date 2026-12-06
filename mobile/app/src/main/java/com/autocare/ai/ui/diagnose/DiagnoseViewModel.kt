@@ -1,0 +1,121 @@
+package com.autocare.ai.ui.diagnose
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.autocare.ai.BuildConfig
+import com.autocare.ai.data.remote.DiagnoseRepository
+import com.autocare.ai.data.remote.DiagnoseRequestDto
+import com.autocare.ai.data.remote.EngineOption
+import com.autocare.ai.data.remote.NetworkDiagnoseRepository
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+class DiagnoseViewModel(
+    private val repository: DiagnoseRepository = NetworkDiagnoseRepository(),
+) : ViewModel() {
+
+    private val _uiState = MutableStateFlow(DiagnoseFormState())
+    val uiState: StateFlow<DiagnoseFormState> = _uiState.asStateFlow()
+
+    fun onCarModelChange(value: String) {
+        _uiState.update { it.copy(carModel = value.take(80)) }
+    }
+
+    fun onEngineTypeSelected(option: EngineOption) {
+        _uiState.update { it.copy(engineType = option) }
+    }
+
+    fun onMileageChange(value: String) {
+        val digitsOnly = value.filter { it.isDigit() }.take(7)
+        _uiState.update { it.copy(mileageText = digitsOnly, mileageError = null) }
+    }
+
+    fun onSymptomChange(value: String) {
+        _uiState.update { it.copy(symptom = value.take(600), symptomError = null) }
+    }
+
+    fun applyExample(carModel: String, engine: EngineOption, mileage: String, symptom: String) {
+        _uiState.update {
+            it.copy(
+                carModel = carModel,
+                engineType = engine,
+                mileageText = mileage,
+                symptom = symptom,
+                mileageError = null,
+                symptomError = null,
+            )
+        }
+    }
+
+    fun updateConnectionSettings(baseUrl: String, apiKey: String) {
+        _uiState.update {
+            it.copy(
+                baseUrl = baseUrl.trim().ifEmpty { BuildConfig.DEFAULT_BASE_URL },
+                customApiKey = apiKey.trim(),
+            )
+        }
+    }
+
+    fun submitDiagnosis() {
+        val current = _uiState.value
+        if (current.isLoading) return
+
+        val parsedMileage = current.mileageText.trim().toIntOrNull()
+        val mileageErr = when {
+            current.mileageText.isBlank() -> "Вкажіть поточний пробіг авто."
+            parsedMileage == null || parsedMileage < 0 || parsedMileage > 2_000_000 ->
+                "Пробіг має бути числом від 0 до 2 000 000 км."
+            else -> null
+        }
+
+        val normalizedSymptom = current.symptom.trim()
+        val symptomErr = when {
+            normalizedSymptom.isEmpty() -> "Опишіть симптом або запитання щодо ТО."
+            normalizedSymptom.length < 5 -> "Додайте трохи більше деталей (від 5 символів)."
+            else -> null
+        }
+
+        if (mileageErr != null || symptomErr != null) {
+            _uiState.update {
+                it.copy(
+                    mileageError = mileageErr,
+                    symptomError = symptomErr,
+                )
+            }
+            return
+        }
+
+        val request = DiagnoseRequestDto(
+            carModel = current.carModel.trim(),
+            engineType = current.engineType.apiValue,
+            mileageKm = parsedMileage!!,
+            symptom = normalizedSymptom,
+        )
+
+        _uiState.update { it.copy(screenState = DiagnoseScreenState.Loading) }
+
+        viewModelScope.launch {
+            val result = repository.analyze(
+                baseUrl = current.baseUrl,
+                apiKey = current.customApiKey,
+                request = request,
+            )
+
+            _uiState.update { state ->
+                result.fold(
+                    onSuccess = { data ->
+                        state.copy(screenState = DiagnoseScreenState.Success(data))
+                    },
+                    onFailure = { error ->
+                        val safeMessage = error.message?.takeIf { it.isNotBlank() }
+                            ?: "Не вдалося отримати відповідь. Спробуйте ще раз."
+                        state.copy(screenState = DiagnoseScreenState.Error(safeMessage))
+                    },
+                )
+            }
+        }
+    }
+}
