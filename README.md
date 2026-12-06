@@ -102,7 +102,7 @@ App/
 
 ---
 
-## Лабораторна робота №2 — Базовий MVP та запуск
+## Базовий MVP та запуск
 
 ### 1. Вимоги до середовища та запуск серверної частини (`backend/`)
 - **Середовище:** Python 3.11+ (перевірено на Python 3.14.2), Android Studio / JDK 17+ (Android JBR 21), Android SDK `minSdk = 26` (Android 8.0+), `targetSdk = 37`.
