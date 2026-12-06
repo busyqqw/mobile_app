@@ -50,12 +50,59 @@ class DiagnoseViewModel(
         }
     }
 
+    fun resetForm() {
+        _uiState.update {
+            if (it.isLoading) {
+                it
+            } else {
+                it.copy(
+                    carModel = "",
+                    engineType = EngineOption.PETROL,
+                    mileageText = "",
+                    symptom = "",
+                    mileageError = null,
+                    symptomError = null,
+                    screenState = DiagnoseScreenState.Idle,
+                )
+            }
+        }
+    }
+
     fun updateConnectionSettings(baseUrl: String, apiKey: String) {
         _uiState.update {
             it.copy(
                 baseUrl = baseUrl.trim().ifEmpty { BuildConfig.DEFAULT_BASE_URL },
                 customApiKey = apiKey.trim(),
+                healthCheckState = HealthCheckState.Idle,
             )
+        }
+    }
+
+    fun clearHealthCheck() {
+        _uiState.update { it.copy(healthCheckState = HealthCheckState.Idle) }
+    }
+
+    fun checkConnection(baseUrl: String, apiKey: String) {
+        if (_uiState.value.healthCheckState is HealthCheckState.Checking) return
+
+        _uiState.update { it.copy(healthCheckState = HealthCheckState.Checking) }
+        viewModelScope.launch {
+            val result = repository.checkHealth(
+                baseUrl = baseUrl,
+                apiKey = apiKey,
+            )
+            _uiState.update { state ->
+                result.fold(
+                    onSuccess = { status ->
+                        state.copy(healthCheckState = HealthCheckState.Connected(status))
+                    },
+                    onFailure = { error ->
+                        val msg = error.message?.takeIf { it.isNotBlank() }
+                            ?: "Не вдалося перевірити з'єднання із сервером."
+                        state.copy(healthCheckState = HealthCheckState.Failed(msg))
+                    },
+                )
+            }
         }
     }
 

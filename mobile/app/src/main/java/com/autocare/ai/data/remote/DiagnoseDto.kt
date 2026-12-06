@@ -28,6 +28,27 @@ data class DiagnoseResponseDto(
     val processingMs: Int?,
 )
 
+data class HealthResponseDto(
+    @SerializedName("status")
+    val status: String?,
+    @SerializedName("service")
+    val service: String?,
+    @SerializedName("version")
+    val version: String?,
+    @SerializedName("ai_configured")
+    val aiConfigured: Boolean?,
+    @SerializedName("key_source")
+    val keySource: String?,
+    @SerializedName("model")
+    val model: String?,
+)
+
+data class HealthStatus(
+    val aiConfigured: Boolean,
+    val keySource: String,
+    val model: String,
+)
+
 data class ErrorResponseDto(
     @SerializedName("error_code")
     val errorCode: String?,
@@ -87,5 +108,14 @@ fun DiagnoseResponseDto.toDomainOrNull(): DiagnoseResult? {
             "Попередня оцінка не замінює професійну діагностику на СТО."
         },
         processingMs = (processingMs ?: 0).coerceAtLeast(0),
+    )
+}
+
+fun HealthResponseDto.toDomainOrNull(): HealthStatus? {
+    if (status != "ok") return null
+    return HealthStatus(
+        aiConfigured = aiConfigured == true,
+        keySource = keySource?.trim().orEmpty().ifEmpty { "none" },
+        model = model?.trim().orEmpty().ifEmpty { "gemini-4-hydrogen" },
     )
 }

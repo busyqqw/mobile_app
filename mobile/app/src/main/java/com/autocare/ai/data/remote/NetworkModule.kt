@@ -6,6 +6,7 @@ import com.google.gson.JsonParseException
 import com.google.gson.stream.MalformedJsonException
 import okhttp3.OkHttpClient
 import okhttp3.logging.HttpLoggingInterceptor
+import retrofit2.Response
 import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
 import java.io.EOFException
@@ -18,6 +19,11 @@ interface DiagnoseRepository {
         apiKey: String?,
         request: DiagnoseRequestDto,
     ): Result<DiagnoseResult>
+
+    suspend fun checkHealth(
+        baseUrl: String,
+        apiKey: String?,
+    ): Result<HealthStatus>
 }
 
 class NetworkDiagnoseRepository : DiagnoseRepository {
@@ -44,7 +50,32 @@ class NetworkDiagnoseRepository : DiagnoseRepository {
         baseUrl: String,
         apiKey: String?,
         request: DiagnoseRequestDto,
-    ): Result<DiagnoseResult> {
+    ): Result<DiagnoseResult> = safeExecute(
+        baseUrl = baseUrl,
+        call = { api ->
+            val cleanKey = apiKey?.trim()?.takeIf { it.isNotEmpty() }
+            api.diagnose(request = request, geminiApiKey = cleanKey)
+        },
+        mapper = { dto -> dto.toDomainOrNull() },
+    )
+
+    override suspend fun checkHealth(
+        baseUrl: String,
+        apiKey: String?,
+    ): Result<HealthStatus> = safeExecute(
+        baseUrl = baseUrl,
+        call = { api ->
+            val cleanKey = apiKey?.trim()?.takeIf { it.isNotEmpty() }
+            api.health(geminiApiKey = cleanKey)
+        },
+        mapper = { dto -> dto.toDomainOrNull() },
+    )
+
+    private suspend fun <T, R> safeExecute(
+        baseUrl: String,
+        call: suspend (AutoCareApi) -> Response<T>,
+        mapper: (T) -> R?,
+    ): Result<R> {
         val normalizedUrl = normalizeBaseUrl(baseUrl)
             ?: return Result.failure(IllegalArgumentException("Вкажіть коректну адресу сервера (http:// або https://)."))
 
@@ -56,11 +87,9 @@ class NetworkDiagnoseRepository : DiagnoseRepository {
                 .build()
                 .create(AutoCareApi::class.java)
 
-            val cleanKey = apiKey?.trim()?.takeIf { it.isNotEmpty() }
-            val response = api.diagnose(request = request, geminiApiKey = cleanKey)
-
+            val response = call(api)
             if (response.isSuccessful) {
-                val mapped = response.body()?.toDomainOrNull()
+                val mapped = response.body()?.let(mapper)
                 if (mapped != null) {
                     Result.success(mapped)
                 } else {

@@ -27,7 +27,10 @@ class MainActivity : ComponentActivity() {
                     onMileageChange = diagnoseViewModel::onMileageChange,
                     onSymptomChange = diagnoseViewModel::onSymptomChange,
                     onApplyExample = diagnoseViewModel::applyExample,
+                    onTestConnection = diagnoseViewModel::checkConnection,
+                    onClearHealthCheck = diagnoseViewModel::clearHealthCheck,
                     onUpdateSettings = diagnoseViewModel::updateConnectionSettings,
+                    onResetForm = diagnoseViewModel::resetForm,
                     onSubmit = diagnoseViewModel::submitDiagnosis,
                 )
             }

@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -24,6 +25,7 @@ import androidx.compose.material.icons.rounded.DirectionsCar
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.WarningAmber
@@ -41,6 +43,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -66,7 +69,10 @@ fun DiagnoseScreen(
     onMileageChange: (String) -> Unit,
     onSymptomChange: (String) -> Unit,
     onApplyExample: (String, EngineOption, String, String) -> Unit,
+    onTestConnection: (String, String) -> Unit,
+    onClearHealthCheck: () -> Unit,
     onUpdateSettings: (String, String) -> Unit,
+    onResetForm: () -> Unit,
     onSubmit: () -> Unit,
 ) {
     var showSettingsDialog by remember { mutableStateOf(false) }
@@ -75,7 +81,12 @@ fun DiagnoseScreen(
         ConnectionSettingsDialog(
             currentBaseUrl = uiState.baseUrl,
             currentApiKey = uiState.customApiKey,
-            onDismiss = { showSettingsDialog = false },
+            healthCheckState = uiState.healthCheckState,
+            onTestConnection = onTestConnection,
+            onDismiss = {
+                onClearHealthCheck()
+                showSettingsDialog = false
+            },
             onSave = { url, key ->
                 onUpdateSettings(url, key)
                 showSettingsDialog = false
@@ -141,6 +152,7 @@ fun DiagnoseScreen(
                 onEngineTypeSelected = onEngineTypeSelected,
                 onMileageChange = onMileageChange,
                 onSymptomChange = onSymptomChange,
+                onResetForm = onResetForm,
                 onSubmit = onSubmit,
             )
 
@@ -174,6 +186,7 @@ private fun InputFormSection(
     onEngineTypeSelected: (EngineOption) -> Unit,
     onMileageChange: (String) -> Unit,
     onSymptomChange: (String) -> Unit,
+    onResetForm: () -> Unit,
     onSubmit: () -> Unit,
 ) {
     Surface(
@@ -185,11 +198,31 @@ private fun InputFormSection(
             modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text(
-                text = "Дані автомобіля та симптом",
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "Дані автомобіля та симптом",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                if (uiState.canResetForm) {
+                    TextButton(
+                        onClick = onResetForm,
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.RestartAlt,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Очистити")
+                    }
+                }
+            }
 
             OutlinedTextField(
                 value = uiState.carModel,
