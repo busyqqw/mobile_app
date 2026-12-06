@@ -1,0 +1,343 @@
+"""Автоматичні тести REST API та обробки помилок FastAPI-бекенду."""
+
+import json
+import httpx
+from fastapi.testclient import TestClient
+
+from app.config import Settings, get_settings
+from app.main import app
+
+
+def _override_settings(api_key: str = "test-secret-key") -> None:
+    app.dependency_overrides[get_settings] = lambda: Settings(
+        gemini_api_key=api_key,
+        gemini_model="gemini-4-hydrogen",
+        request_timeout_seconds=5.0,
+    )
+
+
+def test_health_endpoint_reports_status_without_secrets() -> None:
+    _override_settings(api_key="")
+    try:
+        client = TestClient(app)
+        response = client.get("/health")
+        assert response.status_code == 200
+        body = response.json()
+        assert body["status"] == "ok"
+        assert body["service"] == "autocare-ai-backend"
+        assert body["ai_configured"] is False
+        assert "gemini_api_key" not in body
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_diagnose_validation_rejects_empty_symptom() -> None:
+    _override_settings()
+    try:
+        client = TestClient(app)
+        response = client.post(
+            "/diagnose",
+            json={
+                "car_model": "VW Golf 2018",
+                "engine_type": "petrol",
+                "mileage_km": 95000,
+                "symptom": "   ",
+            },
+        )
+        assert response.status_code == 422
+        body = response.json()
+        assert body["error_code"] == "VALIDATION_ERROR"
+        assert "симптом" in body["message"].lower()
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_diagnose_validation_rejects_negative_mileage() -> None:
+    _override_settings()
+    try:
+        client = TestClient(app)
+        response = client.post(
+            "/diagnose",
+            json={
+                "car_model": "Skoda Octavia",
+                "engine_type": "diesel",
+                "mileage_km": -100,
+                "symptom": "Скрип при гальмуванні зранку",
+            },
+        )
+        assert response.status_code == 422
+        assert response.json()["error_code"] == "VALIDATION_ERROR"
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_diagnose_returns_503_when_api_key_missing() -> None:
+    _override_settings(api_key="")
+    try:
+        client = TestClient(app)
+        response = client.post(
+            "/diagnose",
+            json={
+                "car_model": "Toyota Corolla",
+                "engine_type": "hybrid",
+                "mileage_km": 60000,
+                "symptom": "Вібрація на кермі після 100 км/год",
+            },
+        )
+        assert response.status_code == 503
+        body = response.json()
+        assert body["error_code"] == "AI_KEY_MISSING"
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_diagnose_success_with_header_key_and_mocked_gemini(monkeypatch) -> None:
+    _override_settings(api_key="")
+
+    captured_headers: dict[str, str] = {}
+
+    class FakeResponse:
+        status_code = 200
+
+        def json(self):
+            inner = {
+                "urgency": "medium",
+                "summary": "Ймовірно зношені гальмівні колодки або потрапив бруд між колодкою та диском.",
+                "possible_causes": [
+                    "Знос фрикційного шару передніх колодок",
+                    "Корозія або забруднення гальмівного диска",
+                ],
+                "checklist": [
+                    "Візуально оглянути товщину колодок через спиці диска",
+                    "Перевірити рівень гальмівної рідини під капотом",
+                ],
+            }
+            return {
+                "candidates": [
+                    {"content": {"parts": [{"text": json.dumps(inner, ensure_ascii=False)}]}}
+                ]
+            }
+
+    class FakeAsyncClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc, tb):
+            return False
+
+        async def post(self, url, json=None, headers=None):
+            captured_headers.update(headers or {})
+            return FakeResponse()
+
+    monkeypatch.setattr(httpx, "AsyncClient", FakeAsyncClient)
+
+    try:
+        client = TestClient(app)
+        response = client.post(
+            "/diagnose",
+            headers={"X-Gemini-Api-Key": "user-runtime-key"},
+            json={
+                "car_model": "Mazda 3 2019",
+                "engine_type": "petrol",
+                "mileage_km": 84000,
+                "symptom": "Скрип під час гальмування на малій швидкості",
+            },
+        )
+        assert response.status_code == 200
+        body = response.json()
+        assert body["urgency"] == "medium"
+        assert len(body["possible_causes"]) == 2
+        assert len(body["checklist"]) == 2
+        assert "СТО" in body["disclaimer"]
+        assert captured_headers.get("x-goog-api-key") == "user-runtime-key"
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_diagnose_handles_upstream_auth_error_without_leaking_key(monkeypatch) -> None:
+    _override_settings(api_key="super-secret-value-123")
+
+    class FakeErrorResponse:
+        status_code = 403
+
+        def json(self):
+            return {"error": {"message": "API key invalid: super-secret-value-123"}}
+
+    class FakeAsyncClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc, tb):
+            return False
+
+        async def post(self, url, json=None, headers=None):
+            return FakeErrorResponse()
+
+    monkeypatch.setattr(httpx, "AsyncClient", FakeAsyncClient)
+
+    try:
+        client = TestClient(app)
+        response = client.post(
+            "/diagnose",
+            json={
+                "car_model": "Renault Megane",
+                "engine_type": "diesel",
+                "mileage_km": 145000,
+                "symptom": "Важкий запуск двигуна зранку при морозі",
+            },
+        )
+        assert response.status_code == 502
+        body = response.json()
+        assert body["error_code"] == "AI_AUTH_ERROR"
+        assert "super-secret-value-123" not in response.text
+        assert "Traceback" not in response.text
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_diagnose_retries_with_discovered_flash_model_on_404(monkeypatch) -> None:
+    _override_settings(api_key="test-key")
+    called_urls: list[str] = []
+
+    class Fake404Response:
+        status_code = 404
+
+        def json(self):
+            return {"error": {"message": "Model not found"}}
+
+    class FakeModelsResponse:
+        status_code = 200
+
+        def json(self):
+            return {
+                "models": [
+                    {
+                        "name": "models/gemini-3.5-flash-lite",
+                        "supportedGenerationMethods": ["generateContent"],
+                    }
+                ]
+            }
+
+    class FakeSuccessResponse:
+        status_code = 200
+
+        def json(self):
+            inner = {
+                "urgency": "low",
+                "summary": "Планове ТО можна виконати у штатному режимі.",
+                "possible_causes": ["Регламентна заміна оливи та фільтрів"],
+                "checklist": ["Перевірити рівень мастила і стан фільтрів"],
+            }
+            return {
+                "candidates": [
+                    {"content": {"parts": [{"text": json.dumps(inner, ensure_ascii=False)}]}}
+                ]
+            }
+
+    class FakeAsyncClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc, tb):
+            return False
+
+        async def get(self, url, headers=None):
+            called_urls.append(f"GET {url}")
+            return FakeModelsResponse()
+
+        async def post(self, url, json=None, headers=None):
+            called_urls.append(f"POST {url}")
+            if "gemini-4-hydrogen" in url:
+                return Fake404Response()
+            return FakeSuccessResponse()
+
+    monkeypatch.setattr(httpx, "AsyncClient", FakeAsyncClient)
+
+    try:
+        client = TestClient(app)
+        response = client.post(
+            "/diagnose",
+            json={
+                "car_model": "Toyota Corolla",
+                "engine_type": "hybrid",
+                "mileage_km": 90000,
+                "symptom": "Що перевірити під час планового ТО на 90 000 км",
+            },
+        )
+        assert response.status_code == 200
+        assert response.json()["urgency"] == "low"
+        assert any("gemini-3.5-flash-lite" in u for u in called_urls)
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_diagnose_retries_on_transient_503_and_succeeds(monkeypatch) -> None:
+    _override_settings(api_key="test-key")
+    attempts = 0
+
+    class Fake503Response:
+        status_code = 503
+
+        def json(self):
+            return {"error": {"message": "Model overloaded"}}
+
+    class FakeSuccessResponse:
+        status_code = 200
+
+        def json(self):
+            inner = {
+                "urgency": "medium",
+                "summary": "Потрібно перевірити стан гальмівних колодок на СТО.",
+                "possible_causes": ["Зношені колодки"],
+                "checklist": ["Оглянути диски та колодки"],
+            }
+            return {
+                "candidates": [
+                    {"content": {"parts": [{"text": json.dumps(inner, ensure_ascii=False)}]}}
+                ]
+            }
+
+    class FakeAsyncClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc, tb):
+            return False
+
+        async def post(self, url, json=None, headers=None):
+            nonlocal attempts
+            attempts += 1
+            if attempts == 1:
+                return Fake503Response()
+            return FakeSuccessResponse()
+
+    monkeypatch.setattr(httpx, "AsyncClient", FakeAsyncClient)
+
+    try:
+        client = TestClient(app)
+        response = client.post(
+            "/diagnose",
+            json={
+                "car_model": "VW Passat",
+                "engine_type": "diesel",
+                "mileage_km": 150000,
+                "symptom": "Скрип гальм під час зупинки",
+            },
+        )
+        assert response.status_code == 200
+        assert response.json()["urgency"] == "medium"
+        assert attempts == 2
+    finally:
+        app.dependency_overrides.clear()

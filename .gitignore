@@ -21,6 +21,9 @@ ENV/
 *.ap_
 *.dex
 .gradle/
+.kotlin/
+**/.kotlin/
+*.log
 build/
 **/build/
 local.properties
