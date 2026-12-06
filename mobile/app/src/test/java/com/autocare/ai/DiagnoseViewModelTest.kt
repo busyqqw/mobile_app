@@ -344,4 +344,102 @@ class DiagnoseViewModelTest {
         assertEquals(listOf("Перевірити мастило", "Оглянути фільтри"), domain.result.checklist)
         assertEquals(DiagnosisHistoryEntity.STATUS_DONE, domain.status)
     }
+
+    @Test
+    fun `invalid obd code blocks submit locally without calling repository`() = runTest {
+        var called = false
+        val fakeRepo = object : DiagnoseRepository {
+            override suspend fun analyze(
+                baseUrl: String,
+                apiKey: String?,
+                request: DiagnoseRequestDto,
+            ): Result<DiagnoseResult> {
+                called = true
+                return Result.failure(IllegalStateException("Should not be called"))
+            }
+
+            override suspend fun checkHealth(
+                baseUrl: String,
+                apiKey: String?,
+            ): Result<HealthStatus> = Result.failure(IllegalStateException("Unused"))
+        }
+
+        val vm = DiagnoseViewModel(fakeRepo)
+        vm.onMileageChange("85000")
+        vm.onSymptomChange("Горить індикатор Check Engine")
+        vm.onObdCodeChange("Z999")
+        vm.submitDiagnosis()
+        advanceUntilIdle()
+
+        assertEquals(false, called)
+        assertTrue(vm.uiState.value.obdCodeError != null)
+        assertEquals(DiagnoseScreenState.Idle, vm.uiState.value.screenState)
+    }
+
+    @Test
+    fun `insufficient data result renders InsufficientData state and skips history`() = runTest {
+        var capturedRequest: DiagnoseRequestDto? = null
+        val fakeRepo = object : DiagnoseRepository {
+            override suspend fun analyze(
+                baseUrl: String,
+                apiKey: String?,
+                request: DiagnoseRequestDto,
+            ): Result<DiagnoseResult> {
+                capturedRequest = request
+                return Result.success(
+                    DiagnoseResult(
+                        urgency = UrgencyLevel.LOW,
+                        summary = "Потрібно уточнити вузол та умови прояву.",
+                        possibleCauses = emptyList(),
+                        checklist = emptyList(),
+                        disclaimer = "Доповніть запит",
+                        processingMs = 8,
+                        resultStatus = "insufficient_data",
+                        clarifyingQuestions = listOf("Де саме виникає шум?"),
+                    ),
+                )
+            }
+
+            override suspend fun checkHealth(
+                baseUrl: String,
+                apiKey: String?,
+            ): Result<HealthStatus> = Result.failure(IllegalStateException("Unused"))
+        }
+
+        val fakeHistory = FakeHistoryRepository()
+        val vm = DiagnoseViewModel(fakeRepo, fakeHistory)
+        val collectJob = backgroundScope.launch { vm.historyRecords.collect {} }
+
+        vm.onMileageChange("90000")
+        vm.onSymptomChange("Щось не так з авто")
+        vm.onDrivingConditionChange("На холодну")
+        vm.submitDiagnosis()
+        advanceUntilIdle()
+
+        assertEquals("На холодну", capturedRequest?.drivingCondition)
+        val screenState = vm.uiState.value.screenState
+        assertTrue(screenState is DiagnoseScreenState.InsufficientData)
+        assertEquals(
+            listOf("Де саме виникає шум?"),
+            (screenState as DiagnoseScreenState.InsufficientData).result.clarifyingQuestions,
+        )
+        assertEquals(0, fakeHistory.observeHistory().first().size)
+
+        val validInsufficientDto = DiagnoseResponseDto(
+            urgency = "low",
+            summary = "Уточніть дані",
+            possibleCauses = emptyList(),
+            checklist = emptyList(),
+            disclaimer = "Примітка",
+            processingMs = 5,
+            resultStatus = "insufficient_data",
+            clarifyingQuestions = listOf("Опишіть умови"),
+        )
+        assertTrue(validInsufficientDto.toDomainOrNull()?.isInsufficientData == true)
+
+        val brokenInsufficientDto = validInsufficientDto.copy(clarifyingQuestions = emptyList())
+        assertNull(brokenInsufficientDto.toDomainOrNull())
+
+        collectJob.cancel()
+    }
 }

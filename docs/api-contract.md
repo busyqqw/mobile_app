@@ -36,21 +36,27 @@
 - `engine_type`: `"petrol" | "diesel" | "hybrid" | "electric"` (обов'язково)
 - `mileage_km`: `integer` (`0..2_000_000`, обов'язково)
 - `symptom`: `string` (`5..600` символів після нормалізації пробілів, обов'язково)
+- `obd_code`: `string` (необов'язковий код OBD-II, формат `^[PCBU][0-9A-F]{4}$`, напр. `P0420`)
+- `driving_condition`: `string` (необов'язкові умови появи, до `120` символів)
 
 ```json
 {
   "car_model": "Mazda 3 2019",
   "engine_type": "petrol",
   "mileage_km": 85000,
-  "symptom": "Скрип при гальмуванні на малій швидкості"
+  "symptom": "Скрип при гальмуванні на малій швидкості",
+  "obd_code": "",
+  "driving_condition": "Під час гальмування"
 }
 ```
 
 **Успішна відповідь (`200 OK`, `DiagnoseResponse`):**
+- `result_status`: `"ready" | "insufficient_data"` (за замовчуванням `"ready"`)
 - `urgency`: `"low" | "medium" | "high"`
 - `summary`: `string`
-- `possible_causes`: `list[string]` (1..5 пунктів)
-- `checklist`: `list[string]` (1..6 пунктів)
+- `possible_causes`: `list[string]` (`1..5` пунктів при `"ready"`, `[]` при `"insufficient_data"`)
+- `checklist`: `list[string]` (`1..6` пунктів при `"ready"`, `[]` при `"insufficient_data"`)
+- `clarifying_questions`: `list[string]` (`0..4` уточнювальних запитань при `"insufficient_data"`)
 - `disclaimer`: `string`
 - `processing_ms`: `integer` (`>= 0`)
 - `request_id`: `string | null` (ідентифікатор запиту для трасування у логах)

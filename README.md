@@ -126,7 +126,7 @@ uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
 ```powershell
 $env:AI_PROVIDER="mock"; .\.venv\Scripts\uvicorn.exe app.main:app --host 0.0.0.0 --port 8000
 ```
-Запуск тестів бекенду (`19 passed`):
+Запуск тестів бекенду (`25 passed`):
 
 ```powershell
 .\.venv\Scripts\pytest.exe -v
@@ -170,7 +170,9 @@ $env:AI_PROVIDER="mock"; .\.venv\Scripts\uvicorn.exe app.main:app --host 0.0.0.0
       "car_model": "Mazda 3 2019",
       "engine_type": "petrol",
       "mileage_km": 84000,
-      "symptom": "Скрип під час гальмування на малій швидкості"
+      "symptom": "Скрип під час гальмування на малій швидкості",
+      "obd_code": "",
+      "driving_condition": "Під час гальмування"
     }
     ```
   - Приклад успішної відповіді (`200 OK`, із заголовком `X-Request-Id`):
@@ -188,7 +190,9 @@ $env:AI_PROVIDER="mock"; .\.venv\Scripts\uvicorn.exe app.main:app --host 0.0.0.0
       ],
       "disclaimer": "Попередня оцінка має інформаційний характер і не замінює професійну діагностику на СТО. При ознаках небезпеки припиніть рух.",
       "processing_ms": 640,
-      "request_id": "a1b2c3d4e5f6"
+      "request_id": "a1b2c3d4e5f6",
+      "result_status": "ready",
+      "clarifying_questions": []
     }
     ```
   - Контрольована помилка (`422` / `429` / `502` / `503` / `504`):
@@ -209,8 +213,14 @@ $env:AI_PROVIDER="mock"; .\.venv\Scripts\uvicorn.exe app.main:app --host 0.0.0.0
 - Серверну частину розділено на шари: `api/` (маршрути, FastAPI `Depends`, централізовані `error_handlers`), `services/` (`DiagnosisService`), `domain/` (`AIProvider` Protocol, `DiagnosisInput`/`DiagnosisOutput`, ієрархія `DomainError`), `infrastructure/providers/` (`GeminiAIProvider` та `MockAIProvider`) та `core/config.py`.
 - Впроваджено перемикання провайдерів `AI_PROVIDER=gemini|mock` без змін у роутах чи клієнті, а також наскрізне трасування запитів через `request_id` (`X-Request-Id` і поле у відповідях/логах).
 
-### 6. Обмеження поточної версії
+### 6. Розвиток AI-функціональності (ЛР №6, Варіант А)
+- Розширено наявний сценарій первинної діагностики (`POST /diagnose` і мобільний `DiagnoseScreen`):
+  - додано опціональний контекст: **`obd_code`** (формат `^[PCBU][0-9A-F]{4}$`, напр. `P0420`, `P0300`) та **`driving_condition`** (умови прояву симптому + швидкі фільтр-чипи в UI);
+  - реалізовано доменну перевірку достатності входу (`app/domain/rules.py`) і стан відповіді **`result_status = "insufficient_data"`** з уточнювальними питаннями (`clarifying_questions`) замість вигаданого діагнозу;
+  - у мобільному додатку стан `DiagnoseScreenState.InsufficientData` відображає чесну картку уточнення й не засмічує локальну історію Room.
+
+### 7. Обмеження поточної версії
 - Перемикання `Mock / Real` реалізоване на рівні бекенду через `AI_PROVIDER`; на мобільному клієнті окремого перемикача ще немає.
-- Підтримується один наскрізний текстовий сценарій без завантаження фото чи OBD-сканера.
+- Контекст OBD-II вводиться вручну без прямого Bluetooth-читання з OBD-адаптера та без завантаження фотографій.
 - Тимчасовий API-ключ із налаштувань живе лише в пам'яті поточної сесії.
 

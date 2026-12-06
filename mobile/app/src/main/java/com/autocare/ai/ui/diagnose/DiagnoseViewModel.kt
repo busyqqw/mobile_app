@@ -55,15 +55,34 @@ class DiagnoseViewModel(
         _uiState.update { it.copy(symptom = value.take(600), symptomError = null) }
     }
 
-    fun applyExample(carModel: String, engine: EngineOption, mileage: String, symptom: String) {
+    fun onObdCodeChange(value: String) {
+        val cleaned = value.uppercase().filter { it.isLetterOrDigit() }.take(8)
+        _uiState.update { it.copy(obdCode = cleaned, obdCodeError = null) }
+    }
+
+    fun onDrivingConditionChange(value: String) {
+        _uiState.update { it.copy(drivingCondition = value.take(120)) }
+    }
+
+    fun applyExample(
+        carModel: String,
+        engine: EngineOption,
+        mileage: String,
+        symptom: String,
+        obdCode: String = "",
+        drivingCondition: String = "",
+    ) {
         _uiState.update {
             it.copy(
                 carModel = carModel,
                 engineType = engine,
                 mileageText = mileage,
                 symptom = symptom,
+                obdCode = obdCode,
+                drivingCondition = drivingCondition,
                 mileageError = null,
                 symptomError = null,
+                obdCodeError = null,
             )
         }
     }
@@ -78,8 +97,11 @@ class DiagnoseViewModel(
                     engineType = EngineOption.PETROL,
                     mileageText = "",
                     symptom = "",
+                    obdCode = "",
+                    drivingCondition = "",
                     mileageError = null,
                     symptomError = null,
+                    obdCodeError = null,
                     screenState = DiagnoseScreenState.Idle,
                 )
             }
@@ -143,21 +165,33 @@ class DiagnoseViewModel(
             else -> null
         }
 
-        if (mileageErr != null || symptomErr != null) {
+        val normalizedObd = current.obdCode.trim().uppercase()
+        val obdRegex = Regex("^[PCBU][0-9A-F]{4}$")
+        val obdErr = if (normalizedObd.isNotEmpty() && !obdRegex.matches(normalizedObd)) {
+            "Формат коду OBD-II: P0420, C0035, B0100 або U0100."
+        } else {
+            null
+        }
+
+        if (mileageErr != null || symptomErr != null || obdErr != null) {
             _uiState.update {
                 it.copy(
                     mileageError = mileageErr,
                     symptomError = symptomErr,
+                    obdCodeError = obdErr,
                 )
             }
             return
         }
 
+        val normalizedCondition = current.drivingCondition.trim()
         val request = DiagnoseRequestDto(
             carModel = current.carModel.trim(),
             engineType = current.engineType.apiValue,
             mileageKm = parsedMileage!!,
             symptom = normalizedSymptom,
+            obdCode = normalizedObd,
+            drivingCondition = normalizedCondition,
         )
 
         _uiState.update { it.copy(screenState = DiagnoseScreenState.Loading) }
@@ -170,23 +204,35 @@ class DiagnoseViewModel(
             )
 
             result.onSuccess { data ->
-                try {
-                    historyRepository?.saveDiagnosis(
-                        carModel = current.carModel,
-                        engineOption = current.engineType,
-                        mileageKm = parsedMileage,
-                        symptom = normalizedSymptom,
-                        result = data,
-                    )
-                } catch (_: Exception) {
-                    // Збій локального запису не блокує відображення отриманого результату
+                if (!data.isInsufficientData) {
+                    val savedSymptom = if (normalizedObd.isNotEmpty()) {
+                        "[$normalizedObd] $normalizedSymptom"
+                    } else {
+                        normalizedSymptom
+                    }
+                    try {
+                        historyRepository?.saveDiagnosis(
+                            carModel = current.carModel,
+                            engineOption = current.engineType,
+                            mileageKm = parsedMileage,
+                            symptom = savedSymptom,
+                            result = data,
+                        )
+                    } catch (_: Exception) {
+                        // Збій локального запису не блокує відображення отриманого результату
+                    }
                 }
             }
 
             _uiState.update { state ->
                 result.fold(
                     onSuccess = { data ->
-                        state.copy(screenState = DiagnoseScreenState.Success(data))
+                        val nextState = if (data.isInsufficientData) {
+                            DiagnoseScreenState.InsufficientData(data)
+                        } else {
+                            DiagnoseScreenState.Success(data)
+                        }
+                        state.copy(screenState = nextState)
                     },
                     onFailure = { error ->
                         val safeMessage = error.message?.takeIf { it.isNotBlank() }

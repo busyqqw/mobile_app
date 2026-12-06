@@ -9,6 +9,7 @@ sealed interface DiagnoseScreenState {
     data object Idle : DiagnoseScreenState
     data object Loading : DiagnoseScreenState
     data class Success(val result: DiagnoseResult) : DiagnoseScreenState
+    data class InsufficientData(val result: DiagnoseResult) : DiagnoseScreenState
     data class Error(val message: String) : DiagnoseScreenState
 }
 
@@ -24,8 +25,11 @@ data class DiagnoseFormState(
     val engineType: EngineOption = EngineOption.PETROL,
     val mileageText: String = "",
     val symptom: String = "",
+    val obdCode: String = "",
+    val drivingCondition: String = "",
     val mileageError: String? = null,
     val symptomError: String? = null,
+    val obdCodeError: String? = null,
     val baseUrl: String = BuildConfig.DEFAULT_BASE_URL,
     val customApiKey: String = "",
     val screenState: DiagnoseScreenState = DiagnoseScreenState.Idle,
@@ -42,6 +46,8 @@ data class DiagnoseFormState(
             carModel.isNotEmpty() ||
                 mileageText.isNotEmpty() ||
                 symptom.isNotEmpty() ||
+                obdCode.isNotEmpty() ||
+                drivingCondition.isNotEmpty() ||
                 screenState !is DiagnoseScreenState.Idle
             )
 }

@@ -9,9 +9,12 @@ AI-компонент побудований навколо доменного �
 - **Модель за замовчуванням:** `gemini-4-hydrogen` (задається у `Settings.gemini_model` / змінній `GEMINI_MODEL`).
 - **Режим генерації (`generationConfig`):**
   - `responseMimeType`: `"application/json"`
-  - `responseSchema`: сувора схема з обов'язковими полями `urgency` (`low | medium | high`), `summary`, `possible_causes`, `checklist`.
+  - `responseSchema`: сувора схема з полями `result_status` (`ready | insufficient_data`), `urgency` (`low | medium | high`), `summary`, `possible_causes`, `checklist`, `clarifying_questions`.
   - Для `gemini-3*` та `gemini-4*`: `thinkingConfig.thinkingLevel = "LOW"` для швидкої відповіді (3–12 с).
   - Для `gemini-2.5*`: `thinkingConfig.thinkingBudget = 0` та `temperature = 0.3`.
+- **Доменні правила перевірки (`backend/app/domain/rules.py`):**
+  - `assess_input_sufficiency()` відсіває розмиті та неавтомобільні запити без коду OBD-II до виклику моделі або повертає чесний статус `insufficient_data` із `clarifying_questions`, економлячи квоту й запобігаючи вигаданим діагнозам.
+  - `OBD_CODE_RE` перевіряє коректність формату коду (`P`/`C`/`B`/`U` + 4 hex-символи).
 - **Таймаут запиту:** `45.0` с (`REQUEST_TIMEOUT_SECONDS`).
 
 ## Логіка стійкості (Retry та Fallback)

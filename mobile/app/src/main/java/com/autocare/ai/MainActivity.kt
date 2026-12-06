@@ -78,6 +78,8 @@ class MainActivity : ComponentActivity() {
                             onEngineTypeSelected = diagnoseViewModel::onEngineTypeSelected,
                             onMileageChange = diagnoseViewModel::onMileageChange,
                             onSymptomChange = diagnoseViewModel::onSymptomChange,
+                            onObdCodeChange = diagnoseViewModel::onObdCodeChange,
+                            onDrivingConditionChange = diagnoseViewModel::onDrivingConditionChange,
                             onApplyExample = diagnoseViewModel::applyExample,
                             onTestConnection = diagnoseViewModel::checkConnection,
                             onClearHealthCheck = diagnoseViewModel::clearHealthCheck,

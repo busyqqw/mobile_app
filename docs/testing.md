@@ -5,27 +5,30 @@
 ```powershell
 .\.venv\Scripts\pytest.exe -v
 ```
-Поточний набір на бекенді (19 тестів без реальних викликів зовнішнього AI API):
-- `tests/test_api.py` (13 тестів з `TestClient`, `MockAIProvider` або мокуванням `httpx.AsyncClient`):
+Поточний набір на бекенді (25 тестів без реальних викликів зовнішнього AI API):
+- `tests/test_api.py` (17 тестів з `TestClient`, `MockAIProvider` або мокуванням `httpx.AsyncClient`):
   - `GET /health` без секретів, розпізнавання заголовка `X-Gemini-Api-Key` та режим `AI_PROVIDER=mock`;
-  - валідація `422 VALIDATION_ERROR`, відсутність ключа `503 AI_KEY_MISSING`, помилка авторизації `502 AI_AUTH_ERROR`;
+  - валідація `422 VALIDATION_ERROR` (зокрема невалідний `obd_code`), відсутність ключа `503 AI_KEY_MISSING`, помилка авторизації `502 AI_AUTH_ERROR`;
   - автоповтор при `503`, резервний пошук моделі при `404`;
+  - контекст `obd_code` (`P0420`) + `driving_condition`, розпізнавання розмитого запиту як `insufficient_data` (у `Mock` і `Gemini`);
   - прокидання клієнтського `X-Request-Id` та генерація `request_id` у відповідях про помилки (`429 AI_RATE_LIMIT`);
   - фабрика `get_ai_provider` для перемикання `mock` / `gemini`.
-- `tests/test_diagnosis_service.py` (6 модульних тестів `DiagnosisService` без HTTP і мережі):
+- `tests/test_diagnosis_service.py` (8 модульних тестів `DiagnosisService` без HTTP і мережі):
   - метадані `get_health()` від `MockAIProvider`;
-  - детермінована оцінка терміновості (`high`, `medium`, `low`) за описом симптому;
+  - детермінована оцінка терміновості (`high`, `medium`, `low`) за описом симптому й кодом `P0300`;
+  - повернення `insufficient_data` для неконкретного опису без плутання `"авто"` з `"ТО"`;
   - прозоре прокидання доменного винятку `AITimeoutError`;
   - взаємозамінність через довільну реалізацію контракту `AIProvider`.
 
 ## Автоматичні тести Mobile (`App/mobile/`)
-Клас `app/src/test/java/com/autocare/ai/DiagnoseViewModelTest.kt` (7 тестів):
-- порожні поля блокуються локально без виклику репозиторію;
+Клас `app/src/test/java/com/autocare/ai/DiagnoseViewModelTest.kt` (9 тестів):
+- порожні поля та некоректний код OBD-II блокуються локально без виклику репозиторію;
 - валідний запит переводить стан у `Success` і дозволяє повторні запити;
-- неповний або битий `DiagnoseResponseDto` безпечно повертає `null` у `toDomainOrNull()`;
+- стан `InsufficientData` коректно відображає уточнювальні запитання й не зберігається в Room;
+- неповний або битий `DiagnoseResponseDto` безпечно повертає `null` у `toDomainOrNull()`, а валідний `insufficient_data` розпізнається коректно;
 - `checkConnection` коректно переходить у стани `Connected` і `Failed`;
-- `resetForm` очищає форму та результат, не видаляючи URL і ключ сесії;
-- у `HistoryRepository` зберігаються лише успішні результати (помилки ігноруються), а видалення видаляє запис;
+- `resetForm` очищає форму, OBD-II і результат, не видаляючи URL і ключ сесії;
+- у `HistoryRepository` зберігаються лише успішні результати `ready` (помилки ігноруються), а видалення видаляє запис;
 - `HistoryMapper` коректно конвертує `DiagnosisHistoryEntity ↔ DiagnosisHistoryRecord`.
 
 Команда збірки APK:

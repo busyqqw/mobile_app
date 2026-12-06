@@ -18,6 +18,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.rounded.DirectionsCar
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Key
@@ -49,8 +50,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.autocare.ai.data.remote.DiagnoseResult
 import com.autocare.ai.data.remote.EngineOption
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -61,7 +64,9 @@ fun DiagnoseScreen(
     onEngineTypeSelected: (EngineOption) -> Unit,
     onMileageChange: (String) -> Unit,
     onSymptomChange: (String) -> Unit,
-    onApplyExample: (String, EngineOption, String, String) -> Unit,
+    onObdCodeChange: (String) -> Unit = {},
+    onDrivingConditionChange: (String) -> Unit = {},
+    onApplyExample: (String, EngineOption, String, String, String, String) -> Unit,
     onTestConnection: (String, String) -> Unit,
     onClearHealthCheck: () -> Unit,
     onUpdateSettings: (String, String) -> Unit,
@@ -147,6 +152,8 @@ fun DiagnoseScreen(
                 onEngineTypeSelected = onEngineTypeSelected,
                 onMileageChange = onMileageChange,
                 onSymptomChange = onSymptomChange,
+                onObdCodeChange = onObdCodeChange,
+                onDrivingConditionChange = onDrivingConditionChange,
                 onResetForm = onResetForm,
                 onSubmit = onSubmit,
             )
@@ -161,6 +168,10 @@ fun DiagnoseScreen(
                 is DiagnoseScreenState.Error -> ErrorStateSection(
                     message = state.message,
                     onRetry = onSubmit,
+                )
+
+                is DiagnoseScreenState.InsufficientData -> InsufficientDataStateSection(
+                    result = state.result,
                 )
 
                 is DiagnoseScreenState.Success -> DiagnosisResultCard(
@@ -181,6 +192,8 @@ private fun InputFormSection(
     onEngineTypeSelected: (EngineOption) -> Unit,
     onMileageChange: (String) -> Unit,
     onSymptomChange: (String) -> Unit,
+    onObdCodeChange: (String) -> Unit,
+    onDrivingConditionChange: (String) -> Unit,
     onResetForm: () -> Unit,
     onSubmit: () -> Unit,
 ) {
@@ -280,6 +293,51 @@ private fun InputFormSection(
                 modifier = Modifier.fillMaxWidth(),
             )
 
+            OutlinedTextField(
+                value = uiState.obdCode,
+                onValueChange = onObdCodeChange,
+                label = { Text("Код OBD-II (необов'язково)") },
+                placeholder = { Text("Наприклад, P0420") },
+                singleLine = true,
+                enabled = !uiState.isLoading,
+                isError = uiState.obdCodeError != null,
+                supportingText = uiState.obdCodeError?.let { msg -> { Text(msg) } },
+                keyboardOptions = KeyboardOptions(
+                    capitalization = KeyboardCapitalization.Characters,
+                    imeAction = ImeAction.Next,
+                ),
+                modifier = Modifier.fillMaxWidth(),
+            )
+
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = uiState.drivingCondition,
+                    onValueChange = onDrivingConditionChange,
+                    label = { Text("Умови появи (необов'язково)") },
+                    placeholder = { Text("Наприклад, на холодну, після заправки") },
+                    singleLine = true,
+                    enabled = !uiState.isLoading,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    listOf("На холодну", "Під час гальмування", "Після заправки").forEach { tag ->
+                        val selected = uiState.drivingCondition.equals(tag, ignoreCase = true)
+                        FilterChip(
+                            selected = selected,
+                            onClick = {
+                                onDrivingConditionChange(if (selected) "" else tag)
+                            },
+                            enabled = !uiState.isLoading,
+                            label = { Text(tag) },
+                        )
+                    }
+                }
+            }
+
             Button(
                 onClick = onSubmit,
                 enabled = !uiState.isLoading,
@@ -310,7 +368,7 @@ private fun InputFormSection(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun EmptyStateSection(
-    onSelectExample: (String, EngineOption, String, String) -> Unit,
+    onSelectExample: (String, EngineOption, String, String, String, String) -> Unit,
 ) {
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -356,6 +414,8 @@ private fun EmptyStateSection(
                             EngineOption.PETROL,
                             "85000",
                             "Скрип при гальмуванні на малій швидкості",
+                            "",
+                            "Під час гальмування",
                         )
                     },
                     label = { Text("Скрип при гальмуванні") },
@@ -367,9 +427,11 @@ private fun EmptyStateSection(
                             EngineOption.DIESEL,
                             "160000",
                             "Загорівся індикатор Check Engine після заправки",
+                            "P0420",
+                            "Після заправки",
                         )
                     },
-                    label = { Text("Check Engine") },
+                    label = { Text("Check Engine (P0420)") },
                 )
                 SuggestionChip(
                     onClick = {
@@ -378,6 +440,8 @@ private fun EmptyStateSection(
                             EngineOption.HYBRID,
                             "90000",
                             "Що потрібно перевірити під час планового ТО на 90 000 км",
+                            "",
+                            "",
                         )
                     },
                     label = { Text("Планове ТО") },
@@ -467,6 +531,62 @@ private fun ErrorStateSection(
                 Spacer(modifier = Modifier.width(8.dp))
                 Text("Повторити")
             }
+        }
+    }
+}
+
+@Composable
+private fun InsufficientDataStateSection(
+    result: DiagnoseResult,
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        shape = MaterialTheme.shapes.large,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Info,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                )
+                Text(
+                    text = "Потрібно уточнити дані",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                )
+            }
+            Text(
+                text = result.summary,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSecondaryContainer,
+            )
+            if (result.clarifyingQuestions.isNotEmpty()) {
+                Text(
+                    text = "Що варто додати у форму вище:",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                )
+                result.clarifyingQuestions.forEachIndexed { idx, question ->
+                    Text(
+                        text = "${idx + 1}. $question",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    )
+                }
+            }
+            Text(
+                text = "Цей запис не збережено в історію — уточніть опис або код OBD-II та надішліть повторно.",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSecondaryContainer,
+            )
         }
     }
 }

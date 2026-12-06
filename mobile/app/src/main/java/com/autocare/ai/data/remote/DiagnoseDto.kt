@@ -11,6 +11,10 @@ data class DiagnoseRequestDto(
     val mileageKm: Int,
     @SerializedName("symptom")
     val symptom: String,
+    @SerializedName("obd_code")
+    val obdCode: String = "",
+    @SerializedName("driving_condition")
+    val drivingCondition: String = "",
 )
 
 data class DiagnoseResponseDto(
@@ -26,6 +30,10 @@ data class DiagnoseResponseDto(
     val disclaimer: String?,
     @SerializedName("processing_ms")
     val processingMs: Int?,
+    @SerializedName("result_status")
+    val resultStatus: String? = null,
+    @SerializedName("clarifying_questions")
+    val clarifyingQuestions: List<String>? = null,
 )
 
 data class HealthResponseDto(
@@ -86,16 +94,32 @@ data class DiagnoseResult(
     val checklist: List<String>,
     val disclaimer: String,
     val processingMs: Int,
-)
+    val resultStatus: String = "ready",
+    val clarifyingQuestions: List<String> = emptyList(),
+) {
+    val isInsufficientData: Boolean
+        get() = resultStatus == "insufficient_data"
+}
 
 fun DiagnoseResponseDto.toDomainOrNull(): DiagnoseResult? {
-    val parsedUrgency = UrgencyLevel.fromApi(urgency) ?: return null
+    val status = when (resultStatus?.trim()?.lowercase()) {
+        null, "", "ready" -> "ready"
+        "insufficient_data" -> "insufficient_data"
+        else -> return null
+    }
+    val parsedUrgency = UrgencyLevel.fromApi(urgency)
+        ?: if (status == "insufficient_data") UrgencyLevel.LOW else return null
     val cleanSummary = summary?.trim().orEmpty()
     val cleanCauses = possibleCauses.orEmpty().map { it.trim() }.filter { it.isNotEmpty() }
     val cleanChecklist = checklist.orEmpty().map { it.trim() }.filter { it.isNotEmpty() }
+    val cleanQuestions = clarifyingQuestions.orEmpty().map { it.trim() }.filter { it.isNotEmpty() }
     val cleanDisclaimer = disclaimer?.trim().orEmpty()
 
-    if (cleanSummary.isEmpty() || cleanCauses.isEmpty() || cleanChecklist.isEmpty()) {
+    if (cleanSummary.isEmpty()) return null
+    if (status == "ready" && (cleanCauses.isEmpty() || cleanChecklist.isEmpty())) {
+        return null
+    }
+    if (status == "insufficient_data" && cleanQuestions.isEmpty()) {
         return null
     }
 
@@ -108,6 +132,8 @@ fun DiagnoseResponseDto.toDomainOrNull(): DiagnoseResult? {
             "Попередня оцінка не замінює професійну діагностику на СТО."
         },
         processingMs = (processingMs ?: 0).coerceAtLeast(0),
+        resultStatus = status,
+        clarifyingQuestions = cleanQuestions,
     )
 }
 
